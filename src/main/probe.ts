@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { MediaFileInfo, YoutubeVideoInfo } from '../shared/types';
-import { previewProxy } from './previewProxy';
 
 const execFileAsync = promisify(execFile);
 
@@ -100,31 +99,42 @@ export async function inspectYoutubeUrl(
   url: string,
   allowPlaylist = false
 ): Promise<YoutubeVideoInfo> {
-  const args = ['--dump-single-json', '--no-warnings', '--skip-download'];
-  if (allowPlaylist) {
-    args.push('--flat-playlist');
-  } else {
-    args.push('--no-playlist');
-  }
-  args.push(url);
+  const runDump = async (usePreviewClient: boolean) => {
+    const args = ['--dump-single-json', '--no-warnings', '--skip-download'];
+    if (allowPlaylist) {
+      args.push('--flat-playlist');
+    } else {
+      args.push('--no-playlist');
+      if (usePreviewClient) {
+        args.push('--extractor-args', 'youtube:player_client=android_vr');
+      }
+    }
+    args.push(url);
 
-  let stdout = '';
-  try {
     const res = await execFileAsync(ytdlpPath, args, {
       timeout: 45000,
       windowsHide: true,
       maxBuffer: 12 * 1024 * 1024,
     });
-    stdout = res.stdout;
-  } catch (err: unknown) {
-    const e = err as { stderr?: string; message?: string };
-    const detail = (e.stderr || e.message || 'yt-dlp inspect failed')
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .slice(-3)
-      .join(' · ');
-    throw new Error(detail);
+    return res.stdout;
+  };
+
+  let stdout = '';
+  try {
+    stdout = await runDump(true);
+  } catch {
+    try {
+      stdout = await runDump(false);
+    } catch (err: unknown) {
+      const e = err as { stderr?: string; message?: string };
+      const detail = (e.stderr || e.message || 'yt-dlp inspect failed')
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .slice(-3)
+        .join(' · ');
+      throw new Error(detail);
+    }
   }
 
   const data = JSON.parse(stdout) as {
@@ -147,16 +157,12 @@ export async function inspectYoutubeUrl(
       width?: number;
       height?: number;
       fps?: number;
-      abr?: number;
-      http_headers?: Record<string, string>;
     }>;
   };
 
   const isPlaylist = data._type === 'playlist' || Array.isArray(data.entries);
 
-  // Pick a fast progressive MP4 preview stream (video + audio, <=720p) AND an audio fallback stream
   let previewStreamUrl: string | null = null;
-  let previewAudioUrl: string | null = null;
   let maxWidth = typeof data.width === 'number' ? data.width : null;
   let maxHeight = typeof data.height === 'number' ? data.height : null;
   let maxFps = typeof data.fps === 'number' ? data.fps : null;
@@ -174,9 +180,6 @@ export async function inspectYoutubeUrl(
       }
     }
 
-    const isDirectHttp = (proto?: string) =>
-      proto === 'https' || proto === 'http' || (!proto?.includes('m3u8') && !proto?.includes('dash'));
-
     const progressive = data.formats.filter(
       (f) =>
         Boolean(f.url && f.url.startsWith('https://')) &&
@@ -184,7 +187,7 @@ export async function inspectYoutubeUrl(
         f.vcodec !== 'none' &&
         f.acodec &&
         f.acodec !== 'none' &&
-        isDirectHttp(f.protocol)
+        (f.protocol === 'https' || f.protocol === 'http' || !f.protocol?.includes('m3u8'))
     );
     const mp4First = progressive.filter((f) => f.ext === 'mp4');
     const pool = mp4First.length > 0 ? mp4First : progressive;
@@ -194,29 +197,7 @@ export async function inspectYoutubeUrl(
       const score = (h: number) => (h >= 360 && h <= 720 ? 1000 + h : h);
       return score(hb) - score(ha);
     });
-    const bestVideo = sorted[0];
-    if (bestVideo?.url) {
-      const mime = bestVideo.ext === 'webm' ? 'video/webm' : 'video/mp4';
-      previewStreamUrl = await previewProxy.register(bestVideo.url, bestVideo.http_headers, mime);
-    }
-
-    // Audio-only fallback (e.g. m4a / webm) if progressive video is unavailable or fails
-    const audioOnly = data.formats.filter(
-      (f) =>
-        Boolean(f.url && f.url.startsWith('https://')) &&
-        (!f.vcodec || f.vcodec === 'none') &&
-        f.acodec &&
-        f.acodec !== 'none' &&
-        isDirectHttp(f.protocol)
-    );
-    const m4aFirst = audioOnly.filter((f) => f.ext === 'm4a' || f.ext === 'mp4');
-    const audioPool = m4aFirst.length > 0 ? m4aFirst : audioOnly;
-    const sortedAudio = [...audioPool].sort((a, b) => (b.abr ?? 0) - (a.abr ?? 0));
-    const bestAudio = sortedAudio[0];
-    if (bestAudio?.url) {
-      const mime = bestAudio.ext === 'webm' ? 'audio/webm' : 'audio/mp4';
-      previewAudioUrl = await previewProxy.register(bestAudio.url, bestAudio.http_headers, mime);
-    }
+    previewStreamUrl = sorted[0]?.url ?? null;
   }
 
   return {
@@ -226,7 +207,6 @@ export async function inspectYoutubeUrl(
     durationSec: typeof data.duration === 'number' ? data.duration : null,
     thumbnail: data.thumbnail || null,
     previewStreamUrl,
-    previewAudioUrl,
     width: maxWidth,
     height: maxHeight,
     fps: maxFps,

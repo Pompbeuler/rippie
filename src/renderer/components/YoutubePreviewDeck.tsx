@@ -20,15 +20,14 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
   settings,
   onChangeSettings,
 }) => {
-  const mediaRef = useRef<HTMLMediaElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const timelineRef = useRef<HTMLDivElement | null>(null);
 
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [mediaDuration, setMediaDuration] = useState<number>(videoInfo.durationSec ?? 0);
-  const [videoFailed, setVideoFailed] = useState(false);
-  const [audioFailed, setAudioFailed] = useState(false);
+  const [streamFailed, setStreamFailed] = useState(false);
   const [dragging, setDragging] = useState<DragTarget>(null);
 
   const [inDraft, setInDraft] = useState('');
@@ -39,16 +38,13 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
   const startSec = settings.trimStartSec ?? 0;
   const endSec = settings.trimEndSec ?? duration;
 
-  // Reset local player state whenever a new video is inspected
   useEffect(() => {
     setPlaying(false);
     setCurrentTime(0);
     setMediaDuration(videoInfo.durationSec ?? 0);
-    setVideoFailed(false);
-    setAudioFailed(false);
-  }, [videoInfo.url, videoInfo.durationSec, videoInfo.previewStreamUrl, videoInfo.previewAudioUrl]);
+    setStreamFailed(false);
+  }, [videoInfo.url, videoInfo.durationSec, videoInfo.previewStreamUrl]);
 
-  // Keep inline timecode fields synced when handles or buttons update trim
   useEffect(() => {
     setInDraft(formatTimecode(startSec));
   }, [startSec]);
@@ -63,18 +59,14 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
     );
   }, [endSec, duration, settings.trimEndSec]);
 
-  const useVideo = Boolean(videoInfo.previewStreamUrl && !videoFailed && !videoInfo.isPlaylist);
-  const useAudioFallback = Boolean(
-    !useVideo && videoInfo.previewAudioUrl && !audioFailed && !videoInfo.isPlaylist
-  );
-  const hasPlayableMedia = useVideo || useAudioFallback;
+  const canPlayVideo = Boolean(videoInfo.previewStreamUrl && !streamFailed && !videoInfo.isPlaylist);
 
   const seekTo = (sec: number) => {
     const clamped = Math.max(0, duration > 0 ? Math.min(duration, sec) : sec);
     setCurrentTime(clamped);
-    if (mediaRef.current && hasPlayableMedia) {
+    if (videoRef.current && canPlayVideo) {
       try {
-        mediaRef.current.currentTime = clamped;
+        videoRef.current.currentTime = clamped;
       } catch {
         // ignore seek before metadata loaded
       }
@@ -105,18 +97,18 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
   };
 
   const handleTogglePlay = () => {
-    const el = mediaRef.current;
-    if (!el || !hasPlayableMedia) return;
-    if (el.paused) {
+    const vid = videoRef.current;
+    if (!vid || !canPlayVideo) return;
+    if (vid.paused) {
       if (
         trimActive &&
-        (el.currentTime < startSec || (endSec > 0 && el.currentTime >= endSec - 0.15))
+        (vid.currentTime < startSec || (endSec > 0 && vid.currentTime >= endSec - 0.15))
       ) {
-        el.currentTime = startSec;
+        vid.currentTime = startSec;
       }
-      void el.play().catch(() => {});
+      void vid.play().catch(() => {});
     } else {
-      el.pause();
+      vid.pause();
     }
   };
 
@@ -170,7 +162,6 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
     seekTo(clamped);
   };
 
-  // Pointer dragging on unified timeline
   useEffect(() => {
     if (!dragging) return;
 
@@ -216,32 +207,13 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
         ? Math.max(0, settings.trimEndSec - startSec)
         : null;
 
-  const sharedMediaHandlers = {
-    onLoadedMetadata: (e: React.SyntheticEvent<HTMLMediaElement>) => {
-      const d = e.currentTarget.duration;
-      if (Number.isFinite(d) && d > 0) setMediaDuration(d);
-    },
-    onTimeUpdate: (e: React.SyntheticEvent<HTMLMediaElement>) => {
-      const t = e.currentTarget.currentTime;
-      setCurrentTime(t);
-      if (trimActive && endSec > 0 && t >= endSec) {
-        e.currentTarget.pause();
-        e.currentTarget.currentTime = endSec;
-      }
-    },
-    onPlay: () => setPlaying(true),
-    onPause: () => setPlaying(false),
-  };
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0 }}>
       {/* Clean 16:9 Preview Viewport */}
       <div className="yt-preview-frame">
-        {useVideo ? (
+        {canPlayVideo ? (
           <video
-            ref={(el) => {
-              mediaRef.current = el;
-            }}
+            ref={videoRef}
             className="yt-preview-video"
             src={videoInfo.previewStreamUrl!}
             poster={videoInfo.thumbnail || undefined}
@@ -249,47 +221,36 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
             playsInline
             preload="metadata"
             onClick={handleTogglePlay}
+            onLoadedMetadata={(e) => {
+              const d = e.currentTarget.duration;
+              if (Number.isFinite(d) && d > 0) setMediaDuration(d);
+            }}
+            onTimeUpdate={(e) => {
+              const t = e.currentTarget.currentTime;
+              setCurrentTime(t);
+              if (trimActive && endSec > 0 && t >= endSec) {
+                e.currentTarget.pause();
+                e.currentTarget.currentTime = endSec;
+              }
+            }}
+            onPlay={() => setPlaying(true)}
+            onPause={() => setPlaying(false)}
             onError={() => {
               setPlaying(false);
-              setVideoFailed(true);
+              setStreamFailed(true);
             }}
-            {...sharedMediaHandlers}
+          />
+        ) : videoInfo.thumbnail ? (
+          <img
+            src={videoInfo.thumbnail}
+            alt=""
+            className="yt-preview-video"
+            style={{ filter: 'grayscale(25%) contrast(1.04)' }}
           />
         ) : (
-          <>
-            {videoInfo.thumbnail ? (
-              <img
-                src={videoInfo.thumbnail}
-                alt=""
-                className="yt-preview-video"
-                style={{
-                  filter: 'grayscale(25%) contrast(1.04)',
-                  cursor: useAudioFallback ? 'pointer' : 'default',
-                }}
-                onClick={useAudioFallback ? handleTogglePlay : undefined}
-              />
-            ) : (
-              <div style={{ fontSize: 10, letterSpacing: '0.16em', color: 'var(--text-muted)' }}>
-                NO VIDEO PREVIEW AVAILABLE
-              </div>
-            )}
-
-            {useAudioFallback && (
-              <audio
-                ref={(el) => {
-                  mediaRef.current = el;
-                }}
-                src={videoInfo.previewAudioUrl!}
-                muted={muted}
-                preload="metadata"
-                onError={() => {
-                  setPlaying(false);
-                  setAudioFailed(true);
-                }}
-                {...sharedMediaHandlers}
-              />
-            )}
-          </>
+          <div style={{ fontSize: 10, letterSpacing: '0.16em', color: 'var(--text-muted)' }}>
+            NO VIDEO PREVIEW AVAILABLE
+          </div>
         )}
       </div>
 
@@ -299,10 +260,8 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
           {videoInfo.title}
         </div>
         <div className="yt-meta-sub">
-          {videoInfo.width && videoInfo.height ? `${videoInfo.width}×${videoInfo.height}` : ''}
-          {videoInfo.fps ? ` · ${videoInfo.fps}FPS` : ''}
           {clipDuration !== null
-            ? ` · ${trimActive ? 'CLIP' : 'FULL'} ${formatTimecode(clipDuration)}`
+            ? `${trimActive ? 'CLIP' : 'FULL'} ${formatTimecode(clipDuration)}`
             : ''}
         </div>
       </div>
@@ -357,27 +316,17 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
           <div className="trim-transport-group">
             <button
               className="btn btn-sm"
-              disabled={!hasPlayableMedia}
+              disabled={!canPlayVideo}
               onClick={handleTogglePlay}
               aria-label={playing ? 'Pause' : 'Play'}
-              title={
-                hasPlayableMedia
-                  ? playing
-                    ? 'Pause preview'
-                    : useAudioFallback
-                      ? 'Play audio preview'
-                      : 'Play video preview'
-                  : 'Preview stream unavailable'
-              }
             >
               {playing ? <Pause size={11} strokeWidth={1.5} /> : <Play size={11} strokeWidth={1.5} />}
             </button>
             <button
               className="btn btn-sm btn-ghost"
-              disabled={!hasPlayableMedia}
+              disabled={!canPlayVideo}
               onClick={() => setMuted((m) => !m)}
               aria-label={muted ? 'Unmute' : 'Mute'}
-              title={muted ? 'Unmute preview' : 'Mute preview'}
             >
               {muted ? <VolumeX size={11} strokeWidth={1.5} /> : <Volume2 size={11} strokeWidth={1.5} />}
             </button>

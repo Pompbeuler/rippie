@@ -17,7 +17,6 @@ import {
   updateYtdlp,
 } from './binaries';
 import { inspectYoutubeUrl, probeMediaFile } from './probe';
-import { previewProxy } from './previewProxy';
 import { JobRunner } from './runner';
 import { loadSettings, saveSettings } from './store';
 
@@ -260,10 +259,6 @@ app.whenReady().then(() => {
       createWindow();
     }
   });
-});
-
-app.on('will-quit', () => {
-  previewProxy.close();
 });
 
 app.on('window-all-closed', () => {
