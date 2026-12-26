@@ -28,6 +28,67 @@ let mainWindow: BrowserWindow | null = null;
 let runner: JobRunner | null = null;
 let appUpdater: AppUpdaterController | null = null;
 
+const CLEAN_YT_EMBED_CSS = `
+  .ytPlayerControlsContainerHost,
+  .new-controls,
+  .player-controls-content,
+  .player-controls-top,
+  .player-controls-middle,
+  .player-controls-bottom,
+  .player-controls-background,
+  .player-controls-background-container,
+  .fullscreen-action-menu,
+  .watch-on-youtube-button-wrapper,
+  .ytmFullscreenRelatedVideosEntryPointViewModelButton,
+  .ytp-chrome-top,
+  .ytp-chrome-bottom,
+  .ytp-gradient-top,
+  .ytp-gradient-bottom,
+  .ytp-pause-overlay,
+  .ytp-pause-overlay-container,
+  .ytp-scroll-min,
+  .ytp-watermark,
+  .ytp-youtube-button,
+  .ytp-large-play-button,
+  .ytp-title,
+  .ytp-title-channel,
+  .ytp-share-button,
+  .ytp-watch-later-button,
+  .ytp-ce-element,
+  .ytp-endscreen-content,
+  .ytp-suggested-action,
+  .ytp-cards-teaser,
+  .ytp-bezel,
+  .ytp-bezel-text-wrapper,
+  .ytp-impression-link,
+  .iv-branding,
+  .annotation {
+    display: none !important;
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+`;
+
+function injectCleanYoutubeEmbedCss(win: BrowserWindow): void {
+  for (const frame of win.webContents.mainFrame.framesInSubtree) {
+    if (frame.url && /youtube(?:-nocookie)?\.com\/embed\//i.test(frame.url)) {
+      void frame
+        .executeJavaScript(
+          `(() => {
+            if (!document.getElementById('rippie-clean-yt')) {
+              const s = document.createElement('style');
+              s.id = 'rippie-clean-yt';
+              s.textContent = ${JSON.stringify(CLEAN_YT_EMBED_CSS)};
+              (document.head || document.documentElement).appendChild(s);
+            }
+          })()`
+        )
+        .catch(() => {});
+    }
+  }
+}
+
 function createWindow(): void {
   const isMac = process.platform === 'darwin';
 
@@ -54,6 +115,10 @@ function createWindow(): void {
   } else {
     void mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
   }
+
+  mainWindow.webContents.on('did-frame-finish-load', () => {
+    if (mainWindow) injectCleanYoutubeEmbedCss(mainWindow);
+  });
 
   mainWindow.on('closed', () => {
     mainWindow = null;
