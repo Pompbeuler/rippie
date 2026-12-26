@@ -1,0 +1,134 @@
+import { execFile } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import type { MediaFileInfo, YoutubeVideoInfo } from '../shared/types';
+
+const execFileAsync = promisify(execFile);
+
+function parseFps(rate?: string): number | null {
+  if (!rate || rate === '0/0') return null;
+  const parts = rate.split('/');
+  if (parts.length === 2) {
+    const num = Number(parts[0]);
+    const den = Number(parts[1]);
+    if (den > 0 && Number.isFinite(num)) {
+      return Math.round((num / den) * 100) / 100;
+    }
+  }
+  const n = Number(rate);
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+}
+
+export async function probeMediaFile(
+  ffprobePath: string | null,
+  filePath: string
+): Promise<MediaFileInfo> {
+  const fileName = path.basename(filePath);
+  let fileSizeBytes = 0;
+  try {
+    fileSizeBytes = fs.statSync(filePath).size;
+  } catch {
+    fileSizeBytes = 0;
+  }
+
+  const base: MediaFileInfo = {
+    id: crypto.randomUUID(),
+    filePath,
+    fileName,
+    fileSizeBytes,
+    durationSec: null,
+    width: null,
+    height: null,
+    fps: null,
+    videoCodec: null,
+    audioCodec: null,
+    pixelFormat: null,
+    bitrateKbps: null,
+  };
+
+  if (!ffprobePath) return base;
+
+  try {
+    const { stdout } = await execFileAsync(
+      ffprobePath,
+      ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', filePath],
+      { timeout: 15000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }
+    );
+    const parsed = JSON.parse(stdout) as {
+      format?: { duration?: string; bit_rate?: string };
+      streams?: Array<{
+        codec_type?: string;
+        codec_name?: string;
+        width?: number;
+        height?: number;
+        r_frame_rate?: string;
+        avg_frame_rate?: string;
+        pix_fmt?: string;
+      }>;
+    };
+
+    const streams = parsed.streams ?? [];
+    const video = streams.find((s) => s.codec_type === 'video');
+    const audio = streams.find((s) => s.codec_type === 'audio');
+
+    const durationSec = parsed.format?.duration ? Number(parsed.format.duration) : null;
+    const bitrateKbps = parsed.format?.bit_rate
+      ? Math.round(Number(parsed.format.bit_rate) / 1000)
+      : null;
+
+    return {
+      ...base,
+      durationSec: durationSec && Number.isFinite(durationSec) ? durationSec : null,
+      width: video?.width ?? null,
+      height: video?.height ?? null,
+      fps: parseFps(video?.avg_frame_rate) ?? parseFps(video?.r_frame_rate),
+      videoCodec: video?.codec_name ?? null,
+      audioCodec: audio?.codec_name ?? null,
+      pixelFormat: video?.pix_fmt ?? null,
+      bitrateKbps: bitrateKbps && Number.isFinite(bitrateKbps) ? bitrateKbps : null,
+    };
+  } catch {
+    return base;
+  }
+}
+
+export async function inspectYoutubeUrl(
+  ytdlpPath: string,
+  url: string
+): Promise<YoutubeVideoInfo> {
+  const { stdout } = await execFileAsync(
+    ytdlpPath,
+    ['--dump-single-json', '--flat-playlist', '--no-warnings', '--skip-download', url],
+    { timeout: 30000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }
+  );
+
+  const data = JSON.parse(stdout) as {
+    _type?: string;
+    title?: string;
+    uploader?: string;
+    channel?: string;
+    duration?: number;
+    thumbnail?: string;
+    width?: number;
+    height?: number;
+    fps?: number;
+    entries?: unknown[];
+  };
+
+  const isPlaylist = data._type === 'playlist' || Array.isArray(data.entries);
+
+  return {
+    url,
+    title: data.title || 'Untitled Video',
+    uploader: data.uploader || data.channel || null,
+    durationSec: typeof data.duration === 'number' ? data.duration : null,
+    thumbnail: data.thumbnail || null,
+    width: typeof data.width === 'number' ? data.width : null,
+    height: typeof data.height === 'number' ? data.height : null,
+    fps: typeof data.fps === 'number' ? data.fps : null,
+    isPlaylist,
+    playlistCount: isPlaylist && Array.isArray(data.entries) ? data.entries.length : undefined,
+  };
+}

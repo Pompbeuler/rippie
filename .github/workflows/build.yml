@@ -1,0 +1,132 @@
+name: Release Rippie (Windows x64 & Apple Silicon arm64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: false
+        default: 'v1.0.0'
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-mac-arm64:
+    name: Build macOS Apple Silicon (arm64)
+    runs-on: macos-14
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Build Apple Silicon DMG & ZIP (+ latest-mac.yml)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm run build && pnpm exec electron-builder --mac --arm64 --publish never
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rippie-macOS-AppleSilicon-arm64
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/*.blockmap
+            release/latest-mac.yml
+
+  build-win-x64:
+    name: Build Windows (x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Build Windows Setup & Portable EXE (+ latest.yml)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm run build && pnpm exec electron-builder --win --x64 --publish never
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rippie-Windows-x64
+          path: |
+            release/*setup.exe
+            release/*portable.exe
+            release/*.blockmap
+            release/latest.yml
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-mac-arm64, build-win-x64]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-release
+          merge-multiple: true
+
+      - name: Determine release tag
+        id: tag
+        shell: bash
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=${{ github.event.inputs.tag || 'v1.0.0' }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: Rippie ${{ steps.tag.outputs.name }}
+          generate_release_notes: true
+          body: |
+            ## Downloads
+
+            ### Windows (x64)
+            - **Installer (recommended, supports auto-updates):** `Rippie-*-win-x64-setup.exe`
+            - **Portable (no install):** `Rippie-*-win-x64-portable.exe`
+
+            ### macOS Apple Silicon (M1 / M2 / M3 / M4 — `arm64`)
+            - **Disk Image:** `Rippie-*-mac-arm64.dmg`
+            - **Archive:** `Rippie-*-mac-arm64.zip`
+
+            > **First launch on macOS (unsigned build):** If macOS Gatekeeper warns on first launch, run `xattr -cr /Applications/Rippie.app` once in Terminal.
+
+            `ffmpeg`, `ffprobe`, and `yt-dlp` are detected or downloaded automatically on first launch and kept up to date automatically.
+          files: dist-release/*

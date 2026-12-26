@@ -1,0 +1,43 @@
+appId: com.rippie.studio
+productName: Rippie
+copyright: Copyright © 2026 Rippie
+generateUpdatesFilesForAllChannels: true
+publish:
+  provider: github
+  owner: Pompbeuler
+  repo: rippie
+  releaseType: release
+directories:
+  output: release
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+asar: true
+win:
+  signAndEditExecutable: false
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  artifactName: Rippie-${version}-win-${arch}-setup.${ext}
+portable:
+  artifactName: Rippie-${version}-win-${arch}-portable.${ext}
+mac:
+  category: public.app-category.video
+  target:
+    - target: dmg
+      arch:
+        - arm64
+    - target: zip
+      arch:
+        - arm64
+  artifactName: Rippie-${version}-mac-${arch}.${ext}
+  hardenedRuntime: false
+  gatekeeperAssess: false

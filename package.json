@@ -1,0 +1,38 @@
+{
+  "name": "rippie",
+  "version": "1.0.0",
+  "author": "Rippie",
+  "description": "Rippie — Cross-platform YouTube downloader & studio codec transcoder (MP3, MP4, HAP Q, ProRes, H.264, H.265)",
+  "main": "dist-electron/index.js",
+  "scripts": {
+    "dev:renderer": "vite",
+    "build:main": "tsup src/main/index.ts src/main/preload.ts --format cjs --out-dir dist-electron --external electron --external electron-updater --clean",
+    "dev:electron": "wait-on http://localhost:5173 && pnpm run build:main && electron . --dev",
+    "dev": "concurrently -k \"pnpm run dev:renderer\" \"pnpm run dev:electron\"",
+    "start": "pnpm run build && electron .",
+    "typecheck": "tsc --noEmit",
+    "build": "pnpm run build:main && vite build",
+    "package:win": "pnpm run build && electron-builder --win --x64",
+    "package:mac": "pnpm run build && electron-builder --mac --arm64"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "extract-zip": "^2.0.1",
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "electron": "^35.1.5",
+    "electron-builder": "^25.1.8",
+    "tsup": "^8.4.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0",
+    "wait-on": "^8.0.2"
+  }
+}
