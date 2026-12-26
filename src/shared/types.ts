@@ -141,11 +141,12 @@ export interface MediaFileInfo {
 
 export interface YoutubeVideoInfo {
   url: string;
+  videoId: string | null;
   title: string;
   uploader: string | null;
   durationSec: number | null;
   thumbnail: string | null;
-  previewStreamUrl: string | null;
+  previewEmbedUrl: string | null;
   width: number | null;
   height: number | null;
   fps: number | null;

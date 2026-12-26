@@ -1,6 +1,6 @@
 {
   "name": "rippie",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "author": "Rippie",
   "description": "Rippie — Cross-platform YouTube downloader & studio codec transcoder (MP3, MP4, HAP Q, ProRes, H.264, H.265)",
   "main": "dist-electron/index.js",

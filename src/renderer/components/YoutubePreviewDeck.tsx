@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import {
   formatTimecode,
@@ -15,19 +15,30 @@ interface YoutubePreviewDeckProps {
 
 type DragTarget = 'in' | 'out' | 'playhead' | null;
 
+interface BridgeMessage {
+  source?: string;
+  type?: 'ready' | 'state' | 'error';
+  currentTime?: number;
+  duration?: number;
+  playerState?: number; // YT.PlayerState: 1=PLAYING, 2=PAUSED, 3=BUFFERING, 0=ENDED
+  muted?: boolean;
+  code?: number;
+}
+
 export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
   videoInfo,
   settings,
   onChangeSettings,
 }) => {
-  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const timelineRef = useRef<HTMLDivElement | null>(null);
 
+  const [playerReady, setPlayerReady] = useState(false);
+  const [embedFailed, setEmbedFailed] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [mediaDuration, setMediaDuration] = useState<number>(videoInfo.durationSec ?? 0);
-  const [streamFailed, setStreamFailed] = useState(false);
   const [dragging, setDragging] = useState<DragTarget>(null);
 
   const [inDraft, setInDraft] = useState('');
@@ -38,19 +49,78 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
   const startSec = settings.trimStartSec ?? 0;
   const endSec = settings.trimEndSec ?? duration;
 
+  // Keep latest values accessible inside window message listener without re-binding
+  const stateRef = useRef({ dragging, trimActive, endSec });
+  stateRef.current = { dragging, trimActive, endSec };
+
+  const sendCommand = useCallback((cmd: string, extra?: Record<string, unknown>) => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    win.postMessage({ target: 'rippie-yt', cmd, ...extra }, '*');
+  }, []);
+
+  // Reset player state when loading a different video
   useEffect(() => {
+    setPlayerReady(false);
+    setEmbedFailed(false);
     setPlaying(false);
+    setMuted(false);
     setCurrentTime(0);
     setMediaDuration(videoInfo.durationSec ?? 0);
-    setStreamFailed(false);
-  }, [videoInfo.url, videoInfo.durationSec, videoInfo.previewStreamUrl]);
+  }, [videoInfo.url, videoInfo.durationSec, videoInfo.previewEmbedUrl]);
 
-  // Explicitly sync muted property on live HTMLVideoElement
+  // Receive state updates from YouTube IFrame Player bridge
   useEffect(() => {
-    if (videoRef.current) {
-      videoRef.current.muted = muted;
-    }
-  }, [muted]);
+    const onMessage = (ev: MessageEvent) => {
+      const data = ev.data as BridgeMessage | null;
+      if (!data || data.source !== 'rippie-yt') return;
+
+      if (data.type === 'ready') {
+        setPlayerReady(true);
+        if (typeof data.duration === 'number' && data.duration > 0) {
+          setMediaDuration(data.duration);
+        }
+        if (typeof data.muted === 'boolean') {
+          setMuted(data.muted);
+        }
+        return;
+      }
+
+      if (data.type === 'error') {
+        setEmbedFailed(true);
+        setPlayerReady(false);
+        setPlaying(false);
+        return;
+      }
+
+      if (data.type === 'state') {
+        if (typeof data.duration === 'number' && data.duration > 0) {
+          setMediaDuration(data.duration);
+        }
+        if (typeof data.muted === 'boolean') {
+          setMuted(data.muted);
+        }
+        const isNowPlaying = data.playerState === 1 || data.playerState === 3;
+        setPlaying(isNowPlaying);
+
+        if (typeof data.currentTime === 'number' && !stateRef.current.dragging) {
+          setCurrentTime(data.currentTime);
+          if (
+            stateRef.current.trimActive &&
+            stateRef.current.endSec > 0 &&
+            data.playerState === 1 &&
+            data.currentTime >= stateRef.current.endSec
+          ) {
+            sendCommand('pause');
+            sendCommand('seek', { sec: stateRef.current.endSec });
+          }
+        }
+      }
+    };
+
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [sendCommand]);
 
   useEffect(() => {
     setInDraft(formatTimecode(startSec));
@@ -66,57 +136,68 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
     );
   }, [endSec, duration, settings.trimEndSec]);
 
-  const canPlayVideo = Boolean(videoInfo.previewStreamUrl && !streamFailed && !videoInfo.isPlaylist);
+  const canUseEmbed = Boolean(videoInfo.previewEmbedUrl && !embedFailed && !videoInfo.isPlaylist);
+  const controlsReady = canUseEmbed && playerReady;
 
-  const seekTo = (sec: number) => {
-    const clamped = Math.max(0, duration > 0 ? Math.min(duration, sec) : sec);
-    setCurrentTime(clamped);
-    if (videoRef.current && canPlayVideo) {
-      try {
-        videoRef.current.currentTime = clamped;
-      } catch {
-        // ignore seek before metadata loaded
+  const seekTo = useCallback(
+    (sec: number) => {
+      const clamped = Math.max(0, duration > 0 ? Math.min(duration, sec) : sec);
+      setCurrentTime(clamped);
+      if (controlsReady) {
+        sendCommand('seek', { sec: clamped });
       }
-    }
-  };
+    },
+    [duration, controlsReady, sendCommand]
+  );
 
-  const applyTrimRange = (nextStart: number | null, nextEnd: number | null) => {
-    const cleanStart = nextStart !== null ? Math.max(0, Math.round(nextStart * 10) / 10) : null;
-    const cleanEnd = nextEnd !== null ? Math.max(0, Math.round(nextEnd * 10) / 10) : null;
+  const applyTrimRange = useCallback(
+    (nextStart: number | null, nextEnd: number | null) => {
+      const cleanStart = nextStart !== null ? Math.max(0, Math.round(nextStart * 10) / 10) : null;
+      const cleanEnd = nextEnd !== null ? Math.max(0, Math.round(nextEnd * 10) / 10) : null;
 
-    const fullRange =
-      (cleanStart === null || cleanStart <= 0.1) &&
-      (cleanEnd === null || (duration > 0 && cleanEnd >= duration - 0.4));
+      const fullRange =
+        (cleanStart === null || cleanStart <= 0.1) &&
+        (cleanEnd === null || (duration > 0 && cleanEnd >= duration - 0.4));
 
-    if (fullRange) {
-      onChangeSettings({
-        trimEnabled: false,
-        trimStartSec: null,
-        trimEndSec: null,
-      });
-    } else {
-      onChangeSettings({
-        trimEnabled: true,
-        trimStartSec: cleanStart ?? 0,
-        trimEndSec: cleanEnd,
-      });
-    }
-  };
+      if (fullRange) {
+        onChangeSettings({
+          trimEnabled: false,
+          trimStartSec: null,
+          trimEndSec: null,
+        });
+      } else {
+        onChangeSettings({
+          trimEnabled: true,
+          trimStartSec: cleanStart ?? 0,
+          trimEndSec: cleanEnd,
+        });
+      }
+    },
+    [duration, onChangeSettings]
+  );
 
   const handleTogglePlay = () => {
-    const vid = videoRef.current;
-    if (!vid || !canPlayVideo) return;
-    if (vid.paused) {
+    if (!controlsReady) return;
+    if (!playing) {
       if (
         trimActive &&
-        (vid.currentTime < startSec || (endSec > 0 && vid.currentTime >= endSec - 0.15))
+        (currentTime < startSec || (endSec > 0 && currentTime >= endSec - 0.25))
       ) {
-        vid.currentTime = startSec;
+        seekTo(startSec);
       }
-      void vid.play().catch(() => {});
+      sendCommand('play');
+      setPlaying(true);
     } else {
-      vid.pause();
+      sendCommand('pause');
+      setPlaying(false);
     }
+  };
+
+  const handleToggleMute = () => {
+    if (!controlsReady) return;
+    const nextMuted = !muted;
+    setMuted(nextMuted);
+    sendCommand(nextMuted ? 'mute' : 'unmute');
   };
 
   const handleSetIn = () => {
@@ -169,50 +250,70 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
     seekTo(clamped);
   };
 
-  useEffect(() => {
-    if (!dragging) return;
+  const dragTargetRef = useRef<DragTarget>(null);
+  const lastDragTimeRef = useRef<number | null>(null);
 
-    let lastTargetTime: number | null = null;
-
-    const calcTimeFromClientX = (clientX: number): number => {
+  const calcTimeFromClientX = useCallback(
+    (clientX: number): number => {
       const rect = timelineRef.current?.getBoundingClientRect();
       if (!rect || rect.width <= 0 || duration <= 0) return 0;
       const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
       return ratio * duration;
-    };
+    },
+    [duration]
+  );
 
-    const onMove = (e: PointerEvent) => {
+  const beginDrag = (target: Exclude<DragTarget, null>, e: React.PointerEvent) => {
+    dragTargetRef.current = target;
+    lastDragTimeRef.current = null;
+    setDragging(target);
+    try {
+      timelineRef.current?.setPointerCapture(e.pointerId);
+    } catch {
+      // synthetic events without active pointerId
+    }
+    if (target === 'playhead') {
       const t = calcTimeFromClientX(e.clientX);
-      if (dragging === 'playhead') {
-        lastTargetTime = t;
-        setCurrentTime(t);
-      } else if (dragging === 'in') {
-        const clamped = Math.min(t, Math.max(0, endSec - 1));
-        lastTargetTime = clamped;
-        applyTrimRange(clamped, settings.trimEndSec);
-        setCurrentTime(clamped);
-      } else if (dragging === 'out') {
-        const clamped = Math.max(t, Math.min(duration, startSec + 1));
-        lastTargetTime = clamped;
-        applyTrimRange(settings.trimStartSec ?? 0, clamped);
-        setCurrentTime(clamped);
-      }
-    };
+      lastDragTimeRef.current = t;
+      setCurrentTime(t);
+    }
+  };
 
-    const onUp = () => {
-      if (lastTargetTime !== null) {
-        seekTo(lastTargetTime);
-      }
-      setDragging(null);
-    };
+  const handleTimelinePointerMove = (e: React.PointerEvent) => {
+    const target = dragTargetRef.current;
+    if (!target) return;
+    const t = calcTimeFromClientX(e.clientX);
+    if (target === 'playhead') {
+      lastDragTimeRef.current = t;
+      setCurrentTime(t);
+    } else if (target === 'in') {
+      const clamped = Math.min(t, Math.max(0, endSec - 1));
+      lastDragTimeRef.current = clamped;
+      applyTrimRange(clamped, settings.trimEndSec);
+      setCurrentTime(clamped);
+    } else if (target === 'out') {
+      const clamped = Math.max(t, Math.min(duration, startSec + 1));
+      lastDragTimeRef.current = clamped;
+      applyTrimRange(settings.trimStartSec ?? 0, clamped);
+      setCurrentTime(clamped);
+    }
+  };
 
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-    return () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-    };
-  }, [dragging, duration, startSec, endSec, settings.trimStartSec, settings.trimEndSec]);
+  const finishDrag = (e: React.PointerEvent) => {
+    if (!dragTargetRef.current) return;
+    const targetTime = lastDragTimeRef.current;
+    dragTargetRef.current = null;
+    lastDragTimeRef.current = null;
+    setDragging(null);
+    try {
+      timelineRef.current?.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    if (targetTime !== null) {
+      seekTo(targetTime);
+    }
+  };
 
   const startPct = duration > 0 ? Math.min(100, (startSec / duration) * 100) : 0;
   const endPct = duration > 0 ? Math.min(100, (endSec / duration) * 100) : 100;
@@ -228,35 +329,28 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0 }}>
       {/* Clean 16:9 Preview Viewport */}
       <div className="yt-preview-frame">
-        {canPlayVideo ? (
-          <video
-            ref={videoRef}
-            className="yt-preview-video"
-            src={videoInfo.previewStreamUrl!}
-            poster={videoInfo.thumbnail || undefined}
-            muted={muted}
-            playsInline
-            preload="metadata"
-            onClick={handleTogglePlay}
-            onLoadedMetadata={(e) => {
-              const d = e.currentTarget.duration;
-              if (Number.isFinite(d) && d > 0) setMediaDuration(d);
-            }}
-            onTimeUpdate={(e) => {
-              const t = e.currentTarget.currentTime;
-              setCurrentTime(t);
-              if (trimActive && endSec > 0 && t >= endSec) {
-                e.currentTarget.pause();
-                e.currentTarget.currentTime = endSec;
-              }
-            }}
-            onPlay={() => setPlaying(true)}
-            onPause={() => setPlaying(false)}
-            onError={() => {
-              setPlaying(false);
-              setStreamFailed(true);
-            }}
-          />
+        {canUseEmbed ? (
+          <>
+            <iframe
+              ref={iframeRef}
+              key={videoInfo.previewEmbedUrl}
+              src={videoInfo.previewEmbedUrl!}
+              className="yt-preview-video"
+              style={{ border: 0 }}
+              allow="autoplay; encrypted-media"
+              title="YouTube Preview"
+            />
+            {/* Clean click overlay so clicking video toggles Play/Pause and blocks accidental popouts */}
+            <div
+              onClick={handleTogglePlay}
+              style={{
+                position: 'absolute',
+                inset: 0,
+                cursor: controlsReady ? 'pointer' : 'default',
+                background: 'transparent',
+              }}
+            />
+          </>
         ) : videoInfo.thumbnail ? (
           <img
             src={videoInfo.thumbnail}
@@ -277,8 +371,10 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
           {videoInfo.title}
         </div>
         <div className="yt-meta-sub">
+          {videoInfo.width && videoInfo.height ? `${videoInfo.width}×${videoInfo.height}` : ''}
+          {videoInfo.fps ? ` · ${videoInfo.fps}FPS` : ''}
           {clipDuration !== null
-            ? `${trimActive ? 'CLIP' : 'FULL'} ${formatTimecode(clipDuration)}`
+            ? ` · ${trimActive ? 'CLIP' : 'FULL'} ${formatTimecode(clipDuration)}`
             : ''}
         </div>
       </div>
@@ -288,13 +384,10 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
         <div
           ref={timelineRef}
           className="trim-timeline"
-          onPointerDown={(e) => {
-            const rect = timelineRef.current?.getBoundingClientRect();
-            if (!rect || rect.width <= 0) return;
-            const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-            seekTo(ratio * duration);
-            setDragging('playhead');
-          }}
+          onPointerDown={(e) => beginDrag('playhead', e)}
+          onPointerMove={handleTimelinePointerMove}
+          onPointerUp={finishDrag}
+          onPointerCancel={finishDrag}
         >
           <div className="trim-track">
             <div
@@ -311,7 +404,7 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
             title={`IN · ${formatTimecode(startSec)}`}
             onPointerDown={(e) => {
               e.stopPropagation();
-              setDragging('in');
+              beginDrag('in', e);
             }}
           />
 
@@ -321,7 +414,7 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
             title={`OUT · ${formatTimecode(endSec)}`}
             onPointerDown={(e) => {
               e.stopPropagation();
-              setDragging('out');
+              beginDrag('out', e);
             }}
           />
         </div>
@@ -333,7 +426,7 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
           <div className="trim-transport-group">
             <button
               className="btn btn-sm"
-              disabled={!canPlayVideo}
+              disabled={!controlsReady}
               onClick={handleTogglePlay}
               aria-label={playing ? 'Pause' : 'Play'}
             >
@@ -341,8 +434,8 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
             </button>
             <button
               className="btn btn-sm btn-ghost"
-              disabled={!canPlayVideo}
-              onClick={() => setMuted((m) => !m)}
+              disabled={!controlsReady}
+              onClick={handleToggleMute}
               aria-label={muted ? 'Unmute' : 'Mute'}
             >
               {muted ? <VolumeX size={11} strokeWidth={1.5} /> : <Volume2 size={11} strokeWidth={1.5} />}

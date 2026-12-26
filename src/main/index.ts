@@ -16,12 +16,13 @@ import {
   resolveBinary,
   updateYtdlp,
 } from './binaries';
-import { mountMediaProtocolHandler, registerMediaProtocolScheme } from './mediaProtocol';
 import { inspectYoutubeUrl, probeMediaFile } from './probe';
 import { JobRunner } from './runner';
 import { loadSettings, saveSettings } from './store';
+import { youtubeEmbedServer } from './youtubeEmbedServer';
 
-registerMediaProtocolScheme();
+// Allow parent-frame postMessage PLAY button to start YouTube preview with audio immediately
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 let mainWindow: BrowserWindow | null = null;
 let runner: JobRunner | null = null;
@@ -254,7 +255,6 @@ function registerIpcHandlers(): void {
 }
 
 app.whenReady().then(() => {
-  mountMediaProtocolHandler();
   registerIpcHandlers();
   createWindow();
 
@@ -263,6 +263,10 @@ app.whenReady().then(() => {
       createWindow();
     }
   });
+});
+
+app.on('will-quit', () => {
+  youtubeEmbedServer.close();
 });
 
 app.on('window-all-closed', () => {

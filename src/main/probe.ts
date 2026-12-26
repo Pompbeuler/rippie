@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { MediaFileInfo, YoutubeVideoInfo } from '../shared/types';
-import { registerPreviewStream } from './mediaProtocol';
+import { youtubeEmbedServer } from './youtubeEmbedServer';
 
 const execFileAsync = promisify(execFile);
 
@@ -100,46 +100,38 @@ export async function inspectYoutubeUrl(
   url: string,
   allowPlaylist = false
 ): Promise<YoutubeVideoInfo> {
-  const runDump = async (usePreviewClient: boolean) => {
-    const args = ['--dump-single-json', '--no-warnings', '--skip-download'];
-    if (allowPlaylist) {
-      args.push('--flat-playlist');
-    } else {
-      args.push('--no-playlist');
-      if (usePreviewClient) {
-        args.push('--extractor-args', 'youtube:player_client=android_vr');
-      }
-    }
-    args.push(url);
+  const args = ['--dump-single-json', '--no-warnings', '--skip-download'];
+  if (allowPlaylist) {
+    args.push('--flat-playlist');
+  } else {
+    args.push('--no-playlist');
+  }
+  args.push(url);
 
+  let stdout = '';
+  try {
     const res = await execFileAsync(ytdlpPath, args, {
       timeout: 45000,
       windowsHide: true,
       maxBuffer: 12 * 1024 * 1024,
     });
-    return res.stdout;
-  };
-
-  let stdout = '';
-  try {
-    stdout = await runDump(true);
-  } catch {
-    try {
-      stdout = await runDump(false);
-    } catch (err: unknown) {
-      const e = err as { stderr?: string; message?: string };
-      const detail = (e.stderr || e.message || 'yt-dlp inspect failed')
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter(Boolean)
-        .slice(-3)
-        .join(' · ');
-      throw new Error(detail);
-    }
+    stdout = res.stdout;
+  } catch (err: unknown) {
+    const e = err as { stderr?: string; message?: string };
+    const detail = (e.stderr || e.message || 'yt-dlp inspect failed')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(-3)
+      .join(' · ');
+    throw new Error(detail);
   }
 
   const data = JSON.parse(stdout) as {
     _type?: string;
+    id?: string;
+    extractor_key?: string;
+    playable_in_embed?: boolean;
     title?: string;
     uploader?: string;
     channel?: string;
@@ -150,11 +142,7 @@ export async function inspectYoutubeUrl(
     fps?: number;
     entries?: unknown[];
     formats?: Array<{
-      url?: string;
-      ext?: string;
       vcodec?: string;
-      acodec?: string;
-      protocol?: string;
       width?: number;
       height?: number;
       fps?: number;
@@ -162,8 +150,16 @@ export async function inspectYoutubeUrl(
   };
 
   const isPlaylist = data._type === 'playlist' || Array.isArray(data.entries);
+  const videoId = !isPlaylist && typeof data.id === 'string' ? data.id : null;
+  const isYoutube =
+    (data.extractor_key || '').toLowerCase().includes('youtube') ||
+    /(?:youtube\.com|youtu\.be)/i.test(url);
 
-  let previewStreamUrl: string | null = null;
+  let previewEmbedUrl: string | null = null;
+  if (videoId && isYoutube && data.playable_in_embed !== false) {
+    previewEmbedUrl = await youtubeEmbedServer.getPlayerUrl(videoId);
+  }
+
   let maxWidth = typeof data.width === 'number' ? data.width : null;
   let maxHeight = typeof data.height === 'number' ? data.height : null;
   let maxFps = typeof data.fps === 'number' ? data.fps : null;
@@ -180,38 +176,16 @@ export async function inspectYoutubeUrl(
         }
       }
     }
-
-    const progressive = data.formats.filter(
-      (f) =>
-        Boolean(f.url && f.url.startsWith('https://')) &&
-        f.vcodec &&
-        f.vcodec !== 'none' &&
-        f.acodec &&
-        f.acodec !== 'none' &&
-        (f.protocol === 'https' || f.protocol === 'http' || !f.protocol?.includes('m3u8'))
-    );
-    const mp4First = progressive.filter((f) => f.ext === 'mp4');
-    const pool = mp4First.length > 0 ? mp4First : progressive;
-    const sorted = [...pool].sort((a, b) => {
-      const ha = a.height ?? 0;
-      const hb = b.height ?? 0;
-      const score = (h: number) => (h >= 360 && h <= 720 ? 1000 + h : h);
-      return score(hb) - score(ha);
-    });
-    const rawStream = sorted[0];
-    if (rawStream?.url) {
-      const mime = rawStream.ext === 'webm' ? 'video/webm' : 'video/mp4';
-      previewStreamUrl = await registerPreviewStream(rawStream.url, mime);
-    }
   }
 
   return {
     url,
+    videoId,
     title: data.title || 'Untitled Video',
     uploader: data.uploader || data.channel || null,
     durationSec: typeof data.duration === 'number' ? data.duration : null,
     thumbnail: data.thumbnail || null,
-    previewStreamUrl,
+    previewEmbedUrl,
     width: maxWidth,
     height: maxHeight,
     fps: maxFps,
