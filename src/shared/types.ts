@@ -20,11 +20,17 @@ export type AudioMode = 'aac_320' | 'aac_192' | 'pcm_s16le' | 'copy' | 'none';
 
 export type VideoResolutionCap = 'best' | '2160' | '1440' | '1080' | '720';
 
+export type TrimCutMode = 'exact' | 'fast';
+
 export interface TranscodeSettings {
   preset: TargetPreset;
   // YouTube specific
   resolutionCap: VideoResolutionCap;
   allowPlaylist: boolean;
+  trimEnabled: boolean;
+  trimStartSec: number | null;
+  trimEndSec: number | null;
+  trimCutMode: TrimCutMode;
   // MP3 specific
   mp3Quality: Mp3Quality;
   embedMetadata: boolean;
@@ -139,6 +145,7 @@ export interface YoutubeVideoInfo {
   uploader: string | null;
   durationSec: number | null;
   thumbnail: string | null;
+  previewStreamUrl: string | null;
   width: number | null;
   height: number | null;
   fps: number | null;
@@ -194,6 +201,10 @@ export const DEFAULT_TRANSCODE_SETTINGS: TranscodeSettings = {
   preset: 'hap_q',
   resolutionCap: 'best',
   allowPlaylist: false,
+  trimEnabled: false,
+  trimStartSec: null,
+  trimEndSec: null,
+  trimCutMode: 'exact',
   mp3Quality: 'v0',
   embedMetadata: true,
   embedThumbnail: true,

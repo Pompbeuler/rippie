@@ -10,15 +10,15 @@ Clean, cross-platform desktop app for **Windows (`x64`)** and **macOS Apple Sili
 
 Click to download directly in your browser (no terminal or coding required):
 
-[![Download for Windows](https://img.shields.io/badge/DOWNLOAD-WINDOWS%20INSTALLER%20(.EXE)-1b1c20?style=for-the-badge&logo=windows&logoColor=e4e6eb&labelColor=111214)](https://github.com/Pompbeuler/rippie/releases/download/v1.0.0/Rippie-1.0.0-win-x64-setup.exe)
-[![Download Windows Portable](https://img.shields.io/badge/DOWNLOAD-WINDOWS%20PORTABLE%20(.EXE)-1b1c20?style=for-the-badge&logo=windows&logoColor=989ca6&labelColor=111214)](https://github.com/Pompbeuler/rippie/releases/download/v1.0.0/Rippie-1.0.0-win-x64-portable.exe)
+[![Download for Windows](https://img.shields.io/badge/DOWNLOAD-WINDOWS%20INSTALLER%20(.EXE)-1b1c20?style=for-the-badge&logo=windows&logoColor=e4e6eb&labelColor=111214)](https://github.com/Pompbeuler/rippie/releases/download/v1.1.0/Rippie-1.1.0-win-x64-setup.exe)
+[![Download Windows Portable](https://img.shields.io/badge/DOWNLOAD-WINDOWS%20PORTABLE%20(.EXE)-1b1c20?style=for-the-badge&logo=windows&logoColor=989ca6&labelColor=111214)](https://github.com/Pompbeuler/rippie/releases/download/v1.1.0/Rippie-1.1.0-win-x64-portable.exe)
 
-[![Download for macOS Apple Silicon](https://img.shields.io/badge/DOWNLOAD-MACOS%20APPLE%20SILICON%20(.DMG)-1b1c20?style=for-the-badge&logo=apple&logoColor=e4e6eb&labelColor=111214)](https://github.com/Pompbeuler/rippie/releases/download/v1.0.0/Rippie-1.0.0-mac-arm64.dmg)
+[![Download for macOS Apple Silicon](https://img.shields.io/badge/DOWNLOAD-MACOS%20APPLE%20SILICON%20(.DMG)-1b1c20?style=for-the-badge&logo=apple&logoColor=e4e6eb&labelColor=111214)](https://github.com/Pompbeuler/rippie/releases/download/v1.1.0/Rippie-1.1.0-mac-arm64.dmg)
 [![All Releases](https://img.shields.io/badge/RELEASES-ALL%20VERSIONS%20%26%20FILES-25282e?style=for-the-badge&logo=github&logoColor=e4e6eb&labelColor=111214)](https://github.com/Pompbeuler/rippie/releases/latest)
 
 ### Quick Start
-- **Windows:** Run `Rippie-1.0.0-win-x64-setup.exe` (includes automatic app updates) or start `Rippie-1.0.0-win-x64-portable.exe` directly without installation.
-- **macOS (Apple Silicon M1/M2/M3/M4):** Open `Rippie-1.0.0-mac-arm64.dmg` and drag **Rippie** into **Applications**.
+- **Windows:** Run `Rippie-1.1.0-win-x64-setup.exe` (includes automatic app updates) or start `Rippie-1.1.0-win-x64-portable.exe` directly without installation.
+- **macOS (Apple Silicon M1/M2/M3/M4):** Open `Rippie-1.1.0-mac-arm64.dmg` and drag **Rippie** into **Applications**.
   - *First launch note:* Since the app is not notarized with a paid Apple Developer ID, if macOS blocks the first launch, open Terminal once and run:
     ```bash
     xattr -cr /Applications/Rippie.app
@@ -27,7 +27,7 @@ Click to download directly in your browser (no terminal or coding required):
 ---
 
 ## Features
-- **YouTube Direct Pipeline:** Download as **MP3** (`V0`, `320k`–`128k`, with embedded cover art & tags), **MP4 Direct** (zero re-encode), or download & transcode in one pass straight to **HAP Q**, **ProRes**, **H.264**, or **H.265** (with automatic temp cleanup).
+- **YouTube Direct Pipeline + In/Out Trimming:** Inspect & preview YouTube videos directly inside Rippie, scrub the monochrome timeline to set exact `IN` / `OUT` cuts, and download as **MP3** (`V0`, `320k`–`128k`, with embedded cover art & tags), **MP4 Direct**, or transcode in one pass straight to **HAP Q**, **ProRes**, **H.264**, or **H.265** (with automatic temp cleanup).
 - **Local Studio Codec Converter:** Drag & drop single files or batches with live `ffprobe` telemetry (resolution, FPS, source codec, duration).
 - **Codecs & Hardware Acceleration:**
   - **HAP Q (`.mov`):** `hap_q` / `hap` / `hap_alpha`, multi-threaded chunks (`1` / `4` / `8` / `16`), `pcm_s16le` audio.

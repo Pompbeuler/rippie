@@ -1,4 +1,5 @@
 import React from 'react';
+import { isTrimActive } from '../../shared/timecode';
 import type {
   AppView,
   AudioMode,
@@ -182,6 +183,30 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   {r.label}
                 </button>
               ))}
+            </div>
+          </div>
+        )}
+
+        {/* Contextual Trim Cut Mode (only shown when MP4 Direct + Trim are active) */}
+        {isYoutube && settings.preset === 'mp4_direct' && isTrimActive(settings) && (
+          <div>
+            <div className="inspector-section-title">
+              <span>TRIM CUT PRECISION</span>
+              <span>MP4</span>
+            </div>
+            <div className="choice-grid cols-2">
+              <button
+                className={`choice-btn ${settings.trimCutMode === 'exact' ? 'active' : ''}`}
+                onClick={() => onChange({ trimCutMode: 'exact' })}
+              >
+                EXACT CUT
+              </button>
+              <button
+                className={`choice-btn ${settings.trimCutMode === 'fast' ? 'active' : ''}`}
+                onClick={() => onChange({ trimCutMode: 'fast' })}
+              >
+                KEYFRAME FAST
+              </button>
             </div>
           </div>
         )}

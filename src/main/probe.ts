@@ -115,9 +115,41 @@ export async function inspectYoutubeUrl(
     height?: number;
     fps?: number;
     entries?: unknown[];
+    formats?: Array<{
+      url?: string;
+      ext?: string;
+      vcodec?: string;
+      acodec?: string;
+      protocol?: string;
+      height?: number;
+    }>;
   };
 
   const isPlaylist = data._type === 'playlist' || Array.isArray(data.entries);
+
+  // Pick a fast progressive MP4 preview stream (video + audio, <=720p) for instant scrubbing in HTML5 <video>
+  let previewStreamUrl: string | null = null;
+  if (!isPlaylist && Array.isArray(data.formats)) {
+    const progressive = data.formats.filter(
+      (f) =>
+        Boolean(f.url && f.url.startsWith('https://')) &&
+        f.vcodec &&
+        f.vcodec !== 'none' &&
+        f.acodec &&
+        f.acodec !== 'none' &&
+        (f.protocol === 'https' || f.protocol === 'http' || !f.protocol?.includes('m3u8'))
+    );
+    const mp4First = progressive.filter((f) => f.ext === 'mp4');
+    const pool = mp4First.length > 0 ? mp4First : progressive;
+    const sorted = [...pool].sort((a, b) => {
+      // Prefer 360p-720p for fast buffer & scrub
+      const ha = a.height ?? 0;
+      const hb = b.height ?? 0;
+      const score = (h: number) => (h >= 360 && h <= 720 ? 1000 + h : h);
+      return score(hb) - score(ha);
+    });
+    previewStreamUrl = sorted[0]?.url ?? null;
+  }
 
   return {
     url,
@@ -125,6 +157,7 @@ export async function inspectYoutubeUrl(
     uploader: data.uploader || data.channel || null,
     durationSec: typeof data.duration === 'number' ? data.duration : null,
     thumbnail: data.thumbnail || null,
+    previewStreamUrl,
     width: typeof data.width === 'number' ? data.width : null,
     height: typeof data.height === 'number' ? data.height : null,
     fps: typeof data.fps === 'number' ? data.fps : null,

@@ -199,6 +199,12 @@ export const App: React.FC = () => {
     try {
       const info = await window.rippie.inspectYoutubeUrl(ytUrl.trim());
       setYtInfo(info);
+      setTranscode((prev) => ({
+        ...prev,
+        trimEnabled: false,
+        trimStartSec: null,
+        trimEndSec: null,
+      }));
     } catch (err) {
       setYtInfo(null);
       setInspectError(err instanceof Error ? err.message : String(err));
@@ -352,7 +358,15 @@ export const App: React.FC = () => {
                       onChangeUrl={(val) => {
                         setYtUrl(val);
                         setInspectError(null);
-                        if (!val.trim()) setYtInfo(null);
+                        if (!val.trim()) {
+                          setYtInfo(null);
+                          setTranscode((prev) => ({
+                            ...prev,
+                            trimEnabled: false,
+                            trimStartSec: null,
+                            trimEndSec: null,
+                          }));
+                        }
                       }}
                       onInspect={() => void handleInspectYoutube()}
                       onPickOutputDir={() => void handlePickOutputDir()}

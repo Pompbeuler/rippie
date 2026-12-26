@@ -2,6 +2,7 @@ import { ChildProcess, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { getTrimFilenameSuffix } from '../shared/timecode';
 import type {
   ConsoleLogEntry,
   EnqueueConvertPayload,
@@ -95,9 +96,10 @@ export class JobRunner {
 
       const ext = getOutputExtension(settings);
       const suffix = getOutputSuffix(settings);
+      const trimSuffix = getTrimFilenameSuffix(settings);
       const ffmpegArgs = buildFfmpegArgs({
         inputPath: path.join(outputDir, '_rippie_tmp', '<title>.mp4'),
-        outputPath: path.join(outputDir, `<title>${suffix}${ext}`),
+        outputPath: path.join(outputDir, `<title>${trimSuffix}${suffix}${ext}`),
         settings,
         detectedEncoders: engine.encoders,
         withProgressPipe: false,
@@ -403,12 +405,13 @@ export class JobRunner {
       const totalFiles = downloadedFiles.length;
       const ext = getOutputExtension(job.settings);
       const suffix = getOutputSuffix(job.settings);
+      const trimSuffix = getTrimFilenameSuffix(job.settings);
 
       for (let i = 0; i < totalFiles; i++) {
         if (this.abortedJobIds.has(job.id)) return;
         const src = downloadedFiles[i];
         const baseName = path.parse(src).name;
-        const dst = path.join(job.outputDir, `${baseName}${suffix}${ext}`);
+        const dst = path.join(job.outputDir, `${baseName}${trimSuffix}${suffix}${ext}`);
 
         job.phaseLabel =
           totalFiles > 1

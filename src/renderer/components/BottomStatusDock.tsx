@@ -1,4 +1,5 @@
 import React from 'react';
+import { formatTimecode, isTrimActive } from '../../shared/timecode';
 import type { RippieJob, TranscodeSettings } from '../../shared/types';
 
 interface BottomStatusDockProps {
@@ -10,13 +11,16 @@ interface BottomStatusDockProps {
 }
 
 function summarizePipeline(settings: TranscodeSettings): string {
+  const trimTag = isTrimActive(settings)
+    ? ` · ${formatTimecode(settings.trimStartSec ?? 0)}–${settings.trimEndSec !== null ? formatTimecode(settings.trimEndSec) : 'END'}`
+    : '';
   switch (settings.preset) {
     case 'mp3':
-      return `MP3 · ${settings.mp3Quality.toUpperCase()}`;
+      return `MP3 · ${settings.mp3Quality.toUpperCase()}${trimTag}`;
     case 'mp4_direct':
-      return 'MP4 · DIRECT COPY';
+      return `MP4 · DIRECT COPY${trimTag}`;
     case 'hap_q':
-      return `${settings.hapFormat.toUpperCase()} · ${settings.hapChunks} CHUNKS`;
+      return `${settings.hapFormat.toUpperCase()} · ${settings.hapChunks} CHUNKS${trimTag}`;
     case 'prores': {
       const p: Record<string, string> = {
         '0': 'PROXY',
@@ -25,12 +29,12 @@ function summarizePipeline(settings: TranscodeSettings): string {
         '3': '422 HQ',
         '4': '4444',
       };
-      return `PRORES ${p[settings.proresProfile] ?? '422'}`;
+      return `PRORES ${p[settings.proresProfile] ?? '422'}${trimTag}`;
     }
     case 'h264':
-      return `H.264 · ${settings.rateControl === 'crf' ? `CRF ${settings.crf}` : `${settings.videoBitrateMbps}M`}`;
+      return `H.264 · ${settings.rateControl === 'crf' ? `CRF ${settings.crf}` : `${settings.videoBitrateMbps}M`}${trimTag}`;
     case 'h265':
-      return `H.265 · ${settings.rateControl === 'crf' ? `CRF ${settings.crf}` : `${settings.videoBitrateMbps}M`}`;
+      return `H.265 · ${settings.rateControl === 'crf' ? `CRF ${settings.crf}` : `${settings.videoBitrateMbps}M`}${trimTag}`;
   }
 }
 

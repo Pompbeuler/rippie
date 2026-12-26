@@ -1,6 +1,8 @@
-import React from 'react';
-import { FolderOpen, Link2, Search } from 'lucide-react';
+import React, { useState } from 'react';
+import { FolderOpen, Link2, Scissors, Search } from 'lucide-react';
+import { formatTimecode, isTrimActive, parseTimecode } from '../../shared/timecode';
 import type { TranscodeSettings, YoutubeVideoInfo } from '../../shared/types';
+import { YoutubePreviewDeck } from './YoutubePreviewDeck';
 
 interface DownloaderViewProps {
   url: string;
@@ -15,18 +17,6 @@ interface DownloaderViewProps {
   onChangeSettings: (patch: Partial<TranscodeSettings>) => void;
 }
 
-function formatDuration(sec: number | null): string {
-  if (!sec || !Number.isFinite(sec)) return '--:--';
-  const total = Math.round(sec);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  if (h > 0) {
-    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  }
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
 export const DownloaderView: React.FC<DownloaderViewProps> = ({
   url,
   outputDir,
@@ -39,177 +29,186 @@ export const DownloaderView: React.FC<DownloaderViewProps> = ({
   onPickOutputDir,
   onChangeSettings,
 }) => {
-  const isTwoStage = settings.preset !== 'mp3' && settings.preset !== 'mp4_direct';
+  const [showManualTrim, setShowManualTrim] = useState(false);
+  const [manualIn, setManualIn] = useState('');
+  const [manualOut, setManualOut] = useState('');
+
+  const trimActive = isTrimActive(settings);
+
+  const commitManualTrim = (rawIn: string, rawOut: string) => {
+    const s = parseTimecode(rawIn);
+    const e = parseTimecode(rawOut);
+    if (s === null && e === null) {
+      onChangeSettings({ trimEnabled: false, trimStartSec: null, trimEndSec: null });
+      return;
+    }
+    const cleanStart = s ?? 0;
+    const cleanEnd = e !== null && e > cleanStart ? e : null;
+    onChangeSettings({
+      trimEnabled: true,
+      trimStartSec: cleanStart,
+      trimEndSec: cleanEnd,
+    });
+  };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div>
-        <div className="metric-label" style={{ marginBottom: 6 }}>
-          M·01 · YOUTUBE INGEST &amp; DIRECT PIPELINE
-        </div>
-        <div style={{ fontSize: 16, fontWeight: 300, letterSpacing: '0.06em' }}>
-          Download &amp; Transcode in One Pass
-        </div>
-      </div>
-
-      {/* URL Input Row */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div className="inspector-section-title" style={{ marginBottom: 0 }}>
-          <span>SOURCE URL</span>
-          <span>YOUTUBE / SUPPORTED YT-DLP LINKS</span>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <div style={{ position: 'relative', flex: 1 }}>
-            <input
-              type="text"
-              className="mono-input"
-              placeholder="https://www.youtube.com/watch?v=..."
-              value={url}
-              onChange={(e) => onChangeUrl(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && url.trim()) onInspect();
-              }}
-            />
-          </div>
-          <button
-            className="btn"
-            disabled={!url.trim() || inspecting}
-            onClick={onInspect}
-          >
-            <Search size={12} strokeWidth={1.5} />
-            {inspecting ? 'PROBING...' : 'INSPECT'}
-          </button>
-        </div>
-      </div>
-
-      {/* Output Folder Row */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        <div className="inspector-section-title" style={{ marginBottom: 0 }}>
-          <span>DESTINATION DIRECTORY</span>
-          <span>AUTO-CLEAN TEMP</span>
-        </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <input type="text" className="mono-input" value={outputDir} readOnly />
-          <button className="btn" onClick={onPickOutputDir}>
-            <FolderOpen size={12} strokeWidth={1.5} />
-            BROWSE
-          </button>
-        </div>
-      </div>
-
-      {/* Playlist Toggle */}
-      <div className="data-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div>
-          <div style={{ fontSize: 10, letterSpacing: '0.14em', color: 'var(--text-primary)' }}>
-            PIPELINE MODE · {isTwoStage ? `DOWNLOAD → ${settings.preset.toUpperCase()}` : settings.preset.toUpperCase()}
-          </div>
-          <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2 }}>
-            {isTwoStage
-              ? 'Fetches best source into temporary folder, transcodes via FFmpeg, and removes temp automatically.'
-              : 'Direct yt-dlp extraction into target directory without re-encoding video.'}
-          </div>
-        </div>
-
+    <div className="yt-stage-root">
+      {/* Slim Top URL Bar */}
+      <div style={{ display: 'flex', gap: 8 }}>
+        <input
+          type="text"
+          className="mono-input"
+          placeholder="Paste YouTube URL and press INSPECT for preview & trim..."
+          value={url}
+          onChange={(e) => onChangeUrl(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && url.trim()) onInspect();
+          }}
+        />
         <button
-          className="toggle-row"
-          style={{ gap: 10, flexShrink: 0 }}
-          onClick={() => onChangeSettings({ allowPlaylist: !settings.allowPlaylist })}
+          className="btn"
+          disabled={!url.trim() || inspecting}
+          onClick={onInspect}
         >
-          <span>ALLOW PLAYLIST</span>
-          <span className={`toggle-pill ${settings.allowPlaylist ? 'on' : ''}`}>
-            <span className="toggle-knob" />
-          </span>
+          <Search size={12} strokeWidth={1.5} />
+          {inspecting ? 'LOADING...' : 'INSPECT'}
         </button>
       </div>
 
       {inspectError && (
         <div
           className="data-card"
-          style={{ borderColor: '#5b3835', color: 'var(--status-err)', fontSize: 11 }}
+          style={{ borderColor: '#5b3835', color: 'var(--status-err)', fontSize: 10, padding: '8px 12px' }}
         >
-          INSPECT ERROR: {inspectError}
+          {inspectError}
         </div>
       )}
 
-      {/* Video Telemetry Card */}
+      {/* Main Clean Stage: Preview Deck when inspected, quiet empty stage otherwise */}
       {videoInfo ? (
-        <div className="data-card" style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
-          {videoInfo.thumbnail && (
-            <img
-              src={videoInfo.thumbnail}
-              alt=""
-              style={{
-                width: 152,
-                height: 86,
-                objectFit: 'cover',
-                border: '1px solid var(--border-mid)',
-                filter: 'grayscale(35%) contrast(1.05)',
-                flexShrink: 0,
-              }}
-            />
-          )}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
-            <div className="metric-label">
-              {videoInfo.isPlaylist
-                ? `PLAYLIST · ${videoInfo.playlistCount ?? '?'} ITEMS`
-                : 'VERIFIED SOURCE STREAM'}
-            </div>
-            <div
-              style={{
-                fontSize: 13,
-                color: 'var(--text-primary)',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-              title={videoInfo.title}
-            >
-              {videoInfo.title}
-            </div>
-            <div
-              style={{
-                display: 'flex',
-                gap: 18,
-                fontSize: 10,
-                color: 'var(--text-secondary)',
-                flexWrap: 'wrap',
-              }}
-            >
-              <span>CHANNEL: {videoInfo.uploader || 'N/A'}</span>
-              <span>DURATION: {formatDuration(videoInfo.durationSec)}</span>
-              {videoInfo.width && videoInfo.height && (
-                <span>
-                  SOURCE: {videoInfo.width}×{videoInfo.height}
-                  {videoInfo.fps ? ` @ ${videoInfo.fps}FPS` : ''}
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
+        <YoutubePreviewDeck
+          videoInfo={videoInfo}
+          settings={settings}
+          onChangeSettings={onChangeSettings}
+        />
       ) : (
         <div
-          className="data-card"
           style={{
             flex: 1,
-            minHeight: 150,
+            minHeight: 190,
+            border: '1px dashed var(--border-hairline)',
+            background: 'var(--bg-panel)',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 8,
+            gap: 10,
+            padding: 20,
             color: 'var(--text-muted)',
-            borderStyle: 'dashed',
           }}
         >
           <Link2 size={18} strokeWidth={1.2} />
-          <div style={{ fontSize: 10, letterSpacing: '0.18em' }}>
-            PASTE A YOUTUBE URL &amp; SELECT YOUR CODEC ON THE RIGHT
+          <div style={{ fontSize: 10, letterSpacing: '0.2em', color: 'var(--text-secondary)' }}>
+            YOUTUBE INGEST STAGE
           </div>
-          <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>
-            Press INSPECT to preview metadata or hit BEGIN directly to queue.
+          <div style={{ fontSize: 10, color: 'var(--text-dim)', textAlign: 'center' }}>
+            Press INSPECT to preview &amp; set IN/OUT trim, or press BEGIN to download full stream.
           </div>
+
+          {/* Optional quiet manual trim before inspect */}
+          {!settings.allowPlaylist && (
+            <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+              {!showManualTrim && !trimActive ? (
+                <button
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => setShowManualTrim(true)}
+                >
+                  <Scissors size={10} strokeWidth={1.5} />
+                  MANUAL IN / OUT
+                </button>
+              ) : (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ fontSize: 9, letterSpacing: '0.14em' }}>IN</span>
+                  <input
+                    type="text"
+                    className="timecode-inline"
+                    placeholder="00:00"
+                    value={manualIn || (settings.trimStartSec !== null ? formatTimecode(settings.trimStartSec) : '')}
+                    onChange={(e) => {
+                      setManualIn(e.target.value);
+                      commitManualTrim(e.target.value, manualOut);
+                    }}
+                  />
+                  <span style={{ color: 'var(--text-dim)' }}>—</span>
+                  <span style={{ fontSize: 9, letterSpacing: '0.14em' }}>OUT</span>
+                  <input
+                    type="text"
+                    className="timecode-inline"
+                    placeholder="END"
+                    value={manualOut || (settings.trimEndSec !== null ? formatTimecode(settings.trimEndSec) : '')}
+                    onChange={(e) => {
+                      setManualOut(e.target.value);
+                      commitManualTrim(manualIn, e.target.value);
+                    }}
+                  />
+                  <button
+                    className="btn btn-sm btn-ghost"
+                    onClick={() => {
+                      setManualIn('');
+                      setManualOut('');
+                      setShowManualTrim(false);
+                      onChangeSettings({ trimEnabled: false, trimStartSec: null, trimEndSec: null });
+                    }}
+                  >
+                    CLEAR
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
+
+      {/* Single Compact Footer Bar: Output Path + Playlist Toggle */}
+      <div className="yt-footer-bar">
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            minWidth: 0,
+            flex: 1,
+          }}
+        >
+          <span style={{ letterSpacing: '0.16em', flexShrink: 0 }}>OUT</span>
+          <span
+            style={{
+              color: 'var(--text-secondary)',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+            title={outputDir}
+          >
+            {outputDir}
+          </span>
+          <button className="btn btn-sm btn-ghost" onClick={onPickOutputDir}>
+            <FolderOpen size={10} strokeWidth={1.5} />
+            CHANGE
+          </button>
+        </div>
+
+        <button
+          className="toggle-row"
+          style={{ gap: 8, flexShrink: 0, padding: 0 }}
+          onClick={() => onChangeSettings({ allowPlaylist: !settings.allowPlaylist })}
+        >
+          <span>PLAYLIST</span>
+          <span className={`toggle-pill ${settings.allowPlaylist ? 'on' : ''}`}>
+            <span className="toggle-knob" />
+          </span>
+        </button>
+      </div>
     </div>
   );
 };

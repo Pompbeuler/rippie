@@ -1,4 +1,9 @@
 import path from 'node:path';
+import {
+  formatYtdlpTimecode,
+  getTrimFilenameSuffix,
+  isTrimActive,
+} from '../shared/timecode';
 import type {
   DetectedEncoders,
   HardwareAccelPreference,
@@ -79,7 +84,28 @@ export function buildYtdlpArgs(params: {
     args.push('--no-playlist');
   }
 
-  const outTemplate = path.join(outputDir, '%(title)s.%(ext)s');
+  const trimActive = isTrimActive(settings);
+  const trimSuffix = !forTempTranscode ? getTrimFilenameSuffix(settings) : '';
+
+  if (trimActive) {
+    const startSec = Math.max(0, settings.trimStartSec ?? 0);
+    const startStr = formatYtdlpTimecode(startSec);
+    const endStr =
+      settings.trimEndSec !== null && settings.trimEndSec > startSec
+        ? formatYtdlpTimecode(settings.trimEndSec)
+        : 'inf';
+    args.push('--download-sections', `*${startStr}-${endStr}`);
+
+    const needForceKeyframes =
+      forTempTranscode ||
+      settings.preset === 'mp3' ||
+      (settings.preset === 'mp4_direct' && settings.trimCutMode === 'exact');
+    if (needForceKeyframes) {
+      args.push('--force-keyframes-at-cuts');
+    }
+  }
+
+  const outTemplate = path.join(outputDir, `%(title)s${trimSuffix}.%(ext)s`);
 
   if (!forTempTranscode && settings.preset === 'mp3') {
     const qualityArg =
