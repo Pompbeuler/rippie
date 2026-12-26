@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { MediaFileInfo, YoutubeVideoInfo } from '../shared/types';
+import { previewProxy } from './previewProxy';
 
 const execFileAsync = promisify(execFile);
 
@@ -146,13 +147,16 @@ export async function inspectYoutubeUrl(
       width?: number;
       height?: number;
       fps?: number;
+      abr?: number;
+      http_headers?: Record<string, string>;
     }>;
   };
 
   const isPlaylist = data._type === 'playlist' || Array.isArray(data.entries);
 
-  // Pick a fast progressive MP4 preview stream (video + audio, <=720p) for instant scrubbing in HTML5 <video>
+  // Pick a fast progressive MP4 preview stream (video + audio, <=720p) AND an audio fallback stream
   let previewStreamUrl: string | null = null;
+  let previewAudioUrl: string | null = null;
   let maxWidth = typeof data.width === 'number' ? data.width : null;
   let maxHeight = typeof data.height === 'number' ? data.height : null;
   let maxFps = typeof data.fps === 'number' ? data.fps : null;
@@ -170,6 +174,9 @@ export async function inspectYoutubeUrl(
       }
     }
 
+    const isDirectHttp = (proto?: string) =>
+      proto === 'https' || proto === 'http' || (!proto?.includes('m3u8') && !proto?.includes('dash'));
+
     const progressive = data.formats.filter(
       (f) =>
         Boolean(f.url && f.url.startsWith('https://')) &&
@@ -177,18 +184,39 @@ export async function inspectYoutubeUrl(
         f.vcodec !== 'none' &&
         f.acodec &&
         f.acodec !== 'none' &&
-        (f.protocol === 'https' || f.protocol === 'http' || !f.protocol?.includes('m3u8'))
+        isDirectHttp(f.protocol)
     );
     const mp4First = progressive.filter((f) => f.ext === 'mp4');
     const pool = mp4First.length > 0 ? mp4First : progressive;
     const sorted = [...pool].sort((a, b) => {
-      // Prefer 360p-720p for fast buffer & scrub
       const ha = a.height ?? 0;
       const hb = b.height ?? 0;
       const score = (h: number) => (h >= 360 && h <= 720 ? 1000 + h : h);
       return score(hb) - score(ha);
     });
-    previewStreamUrl = sorted[0]?.url ?? null;
+    const bestVideo = sorted[0];
+    if (bestVideo?.url) {
+      const mime = bestVideo.ext === 'webm' ? 'video/webm' : 'video/mp4';
+      previewStreamUrl = await previewProxy.register(bestVideo.url, bestVideo.http_headers, mime);
+    }
+
+    // Audio-only fallback (e.g. m4a / webm) if progressive video is unavailable or fails
+    const audioOnly = data.formats.filter(
+      (f) =>
+        Boolean(f.url && f.url.startsWith('https://')) &&
+        (!f.vcodec || f.vcodec === 'none') &&
+        f.acodec &&
+        f.acodec !== 'none' &&
+        isDirectHttp(f.protocol)
+    );
+    const m4aFirst = audioOnly.filter((f) => f.ext === 'm4a' || f.ext === 'mp4');
+    const audioPool = m4aFirst.length > 0 ? m4aFirst : audioOnly;
+    const sortedAudio = [...audioPool].sort((a, b) => (b.abr ?? 0) - (a.abr ?? 0));
+    const bestAudio = sortedAudio[0];
+    if (bestAudio?.url) {
+      const mime = bestAudio.ext === 'webm' ? 'audio/webm' : 'audio/mp4';
+      previewAudioUrl = await previewProxy.register(bestAudio.url, bestAudio.http_headers, mime);
+    }
   }
 
   return {
@@ -198,6 +226,7 @@ export async function inspectYoutubeUrl(
     durationSec: typeof data.duration === 'number' ? data.duration : null,
     thumbnail: data.thumbnail || null,
     previewStreamUrl,
+    previewAudioUrl,
     width: maxWidth,
     height: maxHeight,
     fps: maxFps,

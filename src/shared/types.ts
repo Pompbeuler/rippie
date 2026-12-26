@@ -146,6 +146,7 @@ export interface YoutubeVideoInfo {
   durationSec: number | null;
   thumbnail: string | null;
   previewStreamUrl: string | null;
+  previewAudioUrl: string | null;
   width: number | null;
   height: number | null;
   fps: number | null;
