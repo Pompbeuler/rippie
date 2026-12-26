@@ -197,7 +197,7 @@ export const App: React.FC = () => {
     setInspectingYt(true);
     setInspectError(null);
     try {
-      const info = await window.rippie.inspectYoutubeUrl(ytUrl.trim());
+      const info = await window.rippie.inspectYoutubeUrl(ytUrl.trim(), transcode.allowPlaylist);
       setYtInfo(info);
       setTranscode((prev) => ({
         ...prev,

@@ -210,12 +210,12 @@ function registerIpcHandlers(): void {
     return Promise.all(filePaths.map((fp) => probeMediaFile(ffprobe.path, fp)));
   });
 
-  ipcMain.handle('probe:youtube', async (_e, url: string) => {
+  ipcMain.handle('probe:youtube', async (_e, url: string, allowPlaylist = false) => {
     const ytdlp = await resolveBinary('yt-dlp');
     if (!ytdlp.path) {
       throw new Error('yt-dlp is not installed.');
     }
-    return inspectYoutubeUrl(ytdlp.path, url);
+    return inspectYoutubeUrl(ytdlp.path, url, Boolean(allowPlaylist));
   });
 
   // Runner

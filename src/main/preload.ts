@@ -39,7 +39,8 @@ const api: RippieApi = {
   getFilePath: (file: File) => webUtils.getPathForFile(file),
 
   probeFiles: (filePaths: string[]) => ipcRenderer.invoke('probe:files', filePaths),
-  inspectYoutubeUrl: (url: string) => ipcRenderer.invoke('probe:youtube', url),
+  inspectYoutubeUrl: (url: string, allowPlaylist = false) =>
+    ipcRenderer.invoke('probe:youtube', url, allowPlaylist),
   previewCommand: (
     kind: JobKind,
     source: string,

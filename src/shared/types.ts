@@ -247,7 +247,7 @@ export interface RippieApi {
   getFilePath: (file: File) => string;
   // Probing
   probeFiles: (filePaths: string[]) => Promise<MediaFileInfo[]>;
-  inspectYoutubeUrl: (url: string) => Promise<YoutubeVideoInfo>;
+  inspectYoutubeUrl: (url: string, allowPlaylist?: boolean) => Promise<YoutubeVideoInfo>;
   previewCommand: (kind: JobKind, source: string, outputDir: string, settings: TranscodeSettings) => Promise<string>;
   // Jobs
   getJobs: () => Promise<RippieJob[]>;

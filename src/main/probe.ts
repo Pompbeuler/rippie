@@ -96,13 +96,35 @@ export async function probeMediaFile(
 
 export async function inspectYoutubeUrl(
   ytdlpPath: string,
-  url: string
+  url: string,
+  allowPlaylist = false
 ): Promise<YoutubeVideoInfo> {
-  const { stdout } = await execFileAsync(
-    ytdlpPath,
-    ['--dump-single-json', '--flat-playlist', '--no-warnings', '--skip-download', url],
-    { timeout: 30000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }
-  );
+  const args = ['--dump-single-json', '--no-warnings', '--skip-download'];
+  if (allowPlaylist) {
+    args.push('--flat-playlist');
+  } else {
+    args.push('--no-playlist');
+  }
+  args.push(url);
+
+  let stdout = '';
+  try {
+    const res = await execFileAsync(ytdlpPath, args, {
+      timeout: 45000,
+      windowsHide: true,
+      maxBuffer: 12 * 1024 * 1024,
+    });
+    stdout = res.stdout;
+  } catch (err: unknown) {
+    const e = err as { stderr?: string; message?: string };
+    const detail = (e.stderr || e.message || 'yt-dlp inspect failed')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(-3)
+      .join(' · ');
+    throw new Error(detail);
+  }
 
   const data = JSON.parse(stdout) as {
     _type?: string;
@@ -121,7 +143,9 @@ export async function inspectYoutubeUrl(
       vcodec?: string;
       acodec?: string;
       protocol?: string;
+      width?: number;
       height?: number;
+      fps?: number;
     }>;
   };
 
@@ -129,7 +153,23 @@ export async function inspectYoutubeUrl(
 
   // Pick a fast progressive MP4 preview stream (video + audio, <=720p) for instant scrubbing in HTML5 <video>
   let previewStreamUrl: string | null = null;
+  let maxWidth = typeof data.width === 'number' ? data.width : null;
+  let maxHeight = typeof data.height === 'number' ? data.height : null;
+  let maxFps = typeof data.fps === 'number' ? data.fps : null;
+
   if (!isPlaylist && Array.isArray(data.formats)) {
+    for (const f of data.formats) {
+      if (f.vcodec && f.vcodec !== 'none' && typeof f.height === 'number') {
+        if (maxHeight === null || f.height > maxHeight) {
+          maxHeight = f.height;
+          if (typeof f.width === 'number') maxWidth = f.width;
+        }
+        if (typeof f.fps === 'number' && (maxFps === null || f.fps > maxFps)) {
+          maxFps = Math.round(f.fps);
+        }
+      }
+    }
+
     const progressive = data.formats.filter(
       (f) =>
         Boolean(f.url && f.url.startsWith('https://')) &&
@@ -158,9 +198,9 @@ export async function inspectYoutubeUrl(
     durationSec: typeof data.duration === 'number' ? data.duration : null,
     thumbnail: data.thumbnail || null,
     previewStreamUrl,
-    width: typeof data.width === 'number' ? data.width : null,
-    height: typeof data.height === 'number' ? data.height : null,
-    fps: typeof data.fps === 'number' ? data.fps : null,
+    width: maxWidth,
+    height: maxHeight,
+    fps: maxFps,
     isPlaylist,
     playlistCount: isPlaylist && Array.isArray(data.entries) ? data.entries.length : undefined,
   };
