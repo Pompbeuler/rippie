@@ -45,6 +45,13 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
     setStreamFailed(false);
   }, [videoInfo.url, videoInfo.durationSec, videoInfo.previewStreamUrl]);
 
+  // Explicitly sync muted property on live HTMLVideoElement
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.muted = muted;
+    }
+  }, [muted]);
+
   useEffect(() => {
     setInDraft(formatTimecode(startSec));
   }, [startSec]);
@@ -165,6 +172,8 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
   useEffect(() => {
     if (!dragging) return;
 
+    let lastTargetTime: number | null = null;
+
     const calcTimeFromClientX = (clientX: number): number => {
       const rect = timelineRef.current?.getBoundingClientRect();
       if (!rect || rect.width <= 0 || duration <= 0) return 0;
@@ -175,19 +184,27 @@ export const YoutubePreviewDeck: React.FC<YoutubePreviewDeckProps> = ({
     const onMove = (e: PointerEvent) => {
       const t = calcTimeFromClientX(e.clientX);
       if (dragging === 'playhead') {
-        seekTo(t);
+        lastTargetTime = t;
+        setCurrentTime(t);
       } else if (dragging === 'in') {
         const clamped = Math.min(t, Math.max(0, endSec - 1));
+        lastTargetTime = clamped;
         applyTrimRange(clamped, settings.trimEndSec);
-        seekTo(clamped);
+        setCurrentTime(clamped);
       } else if (dragging === 'out') {
         const clamped = Math.max(t, Math.min(duration, startSec + 1));
+        lastTargetTime = clamped;
         applyTrimRange(settings.trimStartSec ?? 0, clamped);
-        seekTo(clamped);
+        setCurrentTime(clamped);
       }
     };
 
-    const onUp = () => setDragging(null);
+    const onUp = () => {
+      if (lastTargetTime !== null) {
+        seekTo(lastTargetTime);
+      }
+      setDragging(null);
+    };
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);

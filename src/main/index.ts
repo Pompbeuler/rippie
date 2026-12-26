@@ -16,9 +16,12 @@ import {
   resolveBinary,
   updateYtdlp,
 } from './binaries';
+import { mountMediaProtocolHandler, registerMediaProtocolScheme } from './mediaProtocol';
 import { inspectYoutubeUrl, probeMediaFile } from './probe';
 import { JobRunner } from './runner';
 import { loadSettings, saveSettings } from './store';
+
+registerMediaProtocolScheme();
 
 let mainWindow: BrowserWindow | null = null;
 let runner: JobRunner | null = null;
@@ -251,6 +254,7 @@ function registerIpcHandlers(): void {
 }
 
 app.whenReady().then(() => {
+  mountMediaProtocolHandler();
   registerIpcHandlers();
   createWindow();
 

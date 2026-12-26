@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { MediaFileInfo, YoutubeVideoInfo } from '../shared/types';
+import { registerPreviewStream } from './mediaProtocol';
 
 const execFileAsync = promisify(execFile);
 
@@ -197,7 +198,11 @@ export async function inspectYoutubeUrl(
       const score = (h: number) => (h >= 360 && h <= 720 ? 1000 + h : h);
       return score(hb) - score(ha);
     });
-    previewStreamUrl = sorted[0]?.url ?? null;
+    const rawStream = sorted[0];
+    if (rawStream?.url) {
+      const mime = rawStream.ext === 'webm' ? 'video/webm' : 'video/mp4';
+      previewStreamUrl = await registerPreviewStream(rawStream.url, mime);
+    }
   }
 
   return {
